@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
 
-ARG version=3107.v665000b_51092-4-jdk11
+ARG version=latest-jdk25
 FROM jenkins/agent:$version
 ARG version
 LABEL Description="This is a base image, which allows connecting Jenkins agents via JNLP protocols" Vendor="Jenkins project" Version="$version"
@@ -28,18 +28,18 @@ LABEL Description="This is a base image, which allows connecting Jenkins agents 
 USER root
 
 # Paquets système + PHP (version Debian par défaut de l'image jenkins/agent, actuellement
-# PHP 8.2 sur Bookworm). Pour pinner une version précise (8.3, 8.4...), ajouter le dépôt
+# PHP 8.4 sur Trixie). Pour pinner une version précise, ajouter le dépôt
 # sury.org avant ce bloc — voir la note en bas de fichier.
 RUN apt-get update && \
     apt-get upgrade -y && \
     apt-get install -y --no-install-recommends \
-      curl git openssh-server openjdk-11-jre-headless sudo gnupg gnupg2 \
+      curl git openssh-server sudo gnupg gnupg2 \
       ca-certificates lsb-release unzip zip build-essential \
       php-cli php-common php-curl php-mbstring php-xml php-zip \
       php-mysql php-pgsql php-sqlite3 php-gd php-intl php-bcmath \
       php-opcache php-readline php-xdebug
 
-RUN mkdir /var/run/sshd
+RUN mkdir -p /var/run/sshd
 
 RUN echo "jenkins:jenkins" | chpasswd
 
