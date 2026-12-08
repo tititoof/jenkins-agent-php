@@ -39,6 +39,24 @@ RUN apt-get update && \
       php-mysql php-pgsql php-sqlite3 php-gd php-intl php-bcmath \
       php-opcache php-readline php-xdebug
 
+# MySQL 8.4 LTS (dépôt officiel : Debian ne fournit que MariaDB, or les migrations des projets
+# s'appuient sur MySQL). Utilisé par les tests : l'agent est jetable (un conteneur par build),
+# chaque build a donc sa propre base. Le service n'est pas démarré dans l'image : le Jenkinsfile
+# du projet lance `sudo mysqld` dans son stage de tests. Clé GPG : empreinte vérifiée au build.
+ARG MYSQL_GPG_FPR=BCA43417C3B485DD128EC6D4B7B3B788A8D3785C
+RUN curl -sSLo /tmp/mysql.asc https://repo.mysql.com/RPM-GPG-KEY-mysql-2025 \
+    && gpg --show-keys --with-colons /tmp/mysql.asc | grep -q "^fpr:::::::::${MYSQL_GPG_FPR}:" \
+    && gpg --dearmor -o /usr/share/keyrings/mysql.gpg /tmp/mysql.asc \
+    && rm -f /tmp/mysql.asc \
+    && echo "deb [signed-by=/usr/share/keyrings/mysql.gpg] https://repo.mysql.com/apt/debian $(lsb_release -sc) mysql-8.4-lts mysql-tools" \
+       > /etc/apt/sources.list.d/mysql.list \
+    && printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d && chmod +x /usr/sbin/policy-rc.d \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mysql-community-server mysql-community-client \
+    && rm -f /usr/sbin/policy-rc.d \
+    && rm -rf /var/lib/apt/lists/* \
+    && mysqld --version
+
 RUN mkdir -p /var/run/sshd
 
 RUN echo "jenkins:jenkins" | chpasswd
@@ -61,7 +79,30 @@ RUN composer global require --no-progress \
       phpstan/phpstan \
     && echo 'export PATH="$PATH:/home/jenkins/.config/composer/vendor/bin"' >> /home/jenkins/.bashrc
 
+# Gitleaks (détection de secrets), version figée et somme de contrôle vérifiée
+ARG GITLEAKS_VERSION=8.30.1
+RUN cd /tmp \
+    && curl -sSLO https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz \
+    && curl -sSLO https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_checksums.txt \
+    && grep " gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz$" gitleaks_${GITLEAKS_VERSION}_checksums.txt | sha256sum -c - \
+    && tar -xzf gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz -C /usr/local/bin gitleaks \
+    && rm -f /tmp/gitleaks_* \
+    && gitleaks version
+
+# Trivy (scan de vulnérabilités), version figée et somme de contrôle vérifiée
+ARG TRIVY_VERSION=0.74.0
+RUN cd /tmp \
+    && curl -sSLO https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz \
+    && curl -sSLO https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_checksums.txt \
+    && grep " trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz$" trivy_${TRIVY_VERSION}_checksums.txt | sha256sum -c - \
+    && tar -xzf trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz -C /usr/local/bin trivy \
+    && rm -f /tmp/trivy_* \
+    && trivy --version
+
 USER ${user}
+
+# Base de vulnérabilités Trivy pré-téléchargée (reconstruire l'image pour suivre les nouvelles CVE)
+RUN trivy fs --download-db-only --cache-dir /home/jenkins/.cache/trivy
 
 ENTRYPOINT ["jenkins-agent"]
 
