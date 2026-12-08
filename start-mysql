@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Starts the throwaway MySQL used by the test stages: root/root on 127.0.0.1:3306, data in /tmp.
+# Idempotent (does nothing if a server already answers) and never fatal: builds without tests don't care.
+set -u
+
+if mysqladmin --no-defaults -h127.0.0.1 -uroot ping --silent 2>/dev/null; then
+    exit 0
+fi
+
+DIR=${MYSQL_CI_DIR:-/tmp/mysql-ci}
+SOCKET=$DIR/mysql.sock
+
+if [ ! -d "$DIR/data" ]; then
+    mkdir -p "$DIR"
+    if ! mysqld --no-defaults --initialize-insecure --datadir="$DIR/data" --log-error="$DIR/init.log"; then
+        echo "start-mysql: initialisation impossible, voir $DIR/init.log" >&2
+        exit 0
+    fi
+fi
+
+nohup mysqld --no-defaults --datadir="$DIR/data" --socket="$SOCKET" --mysqlx=OFF \
+    --bind-address=127.0.0.1 --port=3306 --skip-log-bin --log-error="$DIR/run.log" >/dev/null 2>&1 &
+
+for _ in $(seq 1 60); do
+    mysqladmin --no-defaults -uroot --socket="$SOCKET" ping --silent 2>/dev/null && break
+    sleep 1
+done
+
+mysql --no-defaults -uroot --socket="$SOCKET" -e "ALTER USER 'root'@'localhost' IDENTIFIED BY 'root'" 2>/dev/null \
+    || echo "start-mysql: mot de passe root non défini (déjà fait ?), voir $DIR/run.log" >&2
+exit 0

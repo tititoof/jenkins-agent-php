@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# MySQL for the test stages first (never blocks the agent), then the standard agent entrypoint.
+start-mysql || true
+exec jenkins-agent "$@"
